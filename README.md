@@ -36,6 +36,7 @@ async fn main() -> Result<()> {
         .url("https://your-synology-nas.local:5001")
         .username("username")
         .password("password")
+        // .danger_accept_invalid_certs(true) // Use for self-signed certificates
         .build()?;
     
     // Authenticate

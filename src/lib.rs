@@ -35,6 +35,7 @@
 //!             .url(url)
 //!             .username(username)
 //!             .password(password)
+//!             // .danger_accept_invalid_certs(true) // Use for self-signed certificates
 //!             .build()?
 //!     };
 //!

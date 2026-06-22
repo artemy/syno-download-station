@@ -65,6 +65,12 @@ const DEFAULT_PARAMS: &[(&str, &str)] = &[("api", "SYNO.DownloadStation2.Task"),
 impl SynoDS {
     /// Creates a new `SynoDS` client with the given url, credentials and timeout
     ///
+    /// # Security
+    ///
+    /// If `accept_invalid_certs` is set to `true`, the client will skip SSL certificate verification.
+    /// This is useful for connecting to a NAS with a self-signed certificate but makes the
+    /// connection vulnerable to man-in-the-middle attacks. Use with caution.
+    ///
     /// # Errors
     ///
     /// Returns an error if:
@@ -770,6 +776,12 @@ impl SynoDSBuilder {
     }
 
     /// Sets whether to accept invalid/self-signed certificates
+    ///
+    /// # Security
+    ///
+    /// If set to `true`, the client will skip SSL certificate verification.
+    /// This is useful for connecting to a NAS with a self-signed certificate but makes the
+    /// connection vulnerable to man-in-the-middle attacks. Use with caution.
     #[must_use]
     pub fn danger_accept_invalid_certs(mut self, accept: bool) -> Self {
         self.accept_invalid_certs = accept;
