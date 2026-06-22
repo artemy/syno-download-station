@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-06-22
+
+### Added
+- New `danger_accept_invalid_certs(bool)` method to `SynoDSBuilder` to allow connections to NAS with self-signed or invalid certificates.
+
+### Changed
+- **BREAKING**: `SynoDS::new` now accepts an additional `accept_invalid_certs: bool` parameter.
+
 ## [0.5.0] - 2026-02-14
 
 ### Added
