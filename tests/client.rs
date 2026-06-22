@@ -702,3 +702,36 @@ async fn test_clear_completed_error_preserves_code() {
         other => panic!("Expected SynoError::Api with code 403, got: {other:?}"),
     }
 }
+
+#[tokio::test]
+async fn test_client_builds_with_accept_invalid_certs() {
+    let result = SynoDS::builder()
+        .url("https://nas:5001")
+        .username("user")
+        .password("pass")
+        .danger_accept_invalid_certs(true)
+        .build();
+    assert!(result.is_ok());
+}
+
+#[tokio::test]
+async fn test_accept_invalid_certs_can_make_request() {
+    let mut server = MockServer::start().await;
+
+    // Build client with accept_invalid_certs enabled
+    let synods = SynoDS::builder()
+        .url(server.uri())
+        .username("test")
+        .password("test123")
+        .danger_accept_invalid_certs(true)
+        .build()
+        .unwrap();
+
+    create_login_mock(&mut server).await;
+
+    let result = synods.authorize().await;
+    assert!(result.is_ok());
+    assert!(synods.is_authorized().await);
+
+    server.verify().await;
+}
