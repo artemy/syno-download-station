@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2026-12-20
+
+### Changed
+
+- Re-login after a rejected session is now logged at `warn` level
+- A failed re-login and an unparsable response are properly logged with the session error code or HTTP status
+
+### Fixed
+
+- Error codes 106 (session timeout) and 107 (duplicate login) now trigger re-authorization and retry, like 119
+- File upload errors no longer include the request URL, which contains the session ID
+
 ## [0.6.0] - 2026-06-22
 
 ### Added
