@@ -387,8 +387,7 @@ async fn test_clear_completed() {
     assert!(result.is_ok());
 }
 
-#[tokio::test]
-async fn test_session_expired_auto_retry() {
+async fn assert_retries_get_tasks(code: i32) {
     let (mut server, synods) = setup_client().await;
 
     // Initial login
@@ -410,7 +409,9 @@ async fn test_session_expired_auto_retry() {
         .respond_with(
             ResponseTemplate::new(200)
                 .append_header("content-type", "application/json")
-                .set_body_string(body_from_file("test-files/session_expired.json")),
+                .set_body_string(format!(
+                    r#"{{"success": false, "error": {{"code": {code}}}}}"#
+                )),
         )
         .up_to_n_times(1)
         .mount(&server)
@@ -436,6 +437,21 @@ async fn test_session_expired_auto_retry() {
 
     let tasks = synods.get_tasks().await.unwrap();
     assert_eq!(tasks.total, 2);
+}
+
+#[tokio::test]
+async fn test_session_expired_auto_retry() {
+    assert_retries_get_tasks(119).await;
+}
+
+#[tokio::test]
+async fn test_session_expired_auto_retry_on_session_timeout() {
+    assert_retries_get_tasks(106).await;
+}
+
+#[tokio::test]
+async fn test_session_expired_auto_retry_on_duplicate_login() {
+    assert_retries_get_tasks(107).await;
 }
 
 #[tokio::test]
@@ -512,8 +528,7 @@ async fn test_api_error_preserves_code() {
     }
 }
 
-#[tokio::test]
-async fn test_session_expired_file_upload_retry() {
+async fn assert_retries_file_upload(code: i32) {
     let (mut server, synods) = setup_client().await;
 
     // Initial login
@@ -532,7 +547,9 @@ async fn test_session_expired_file_upload_retry() {
         .respond_with(
             ResponseTemplate::new(200)
                 .append_header("content-type", "application/json")
-                .set_body_string(body_from_file("test-files/session_expired.json")),
+                .set_body_string(format!(
+                    r#"{{"success": false, "error": {{"code": {code}}}}}"#
+                )),
         )
         .up_to_n_times(1)
         .mount(&server)
@@ -558,6 +575,21 @@ async fn test_session_expired_file_upload_retry() {
         .await;
 
     assert!(result.is_ok());
+}
+
+#[tokio::test]
+async fn test_session_expired_file_upload_retry() {
+    assert_retries_file_upload(119).await;
+}
+
+#[tokio::test]
+async fn test_session_expired_file_upload_retry_on_session_timeout() {
+    assert_retries_file_upload(106).await;
+}
+
+#[tokio::test]
+async fn test_session_expired_file_upload_retry_on_duplicate_login() {
+    assert_retries_file_upload(107).await;
 }
 
 #[tokio::test]

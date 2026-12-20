@@ -4,7 +4,7 @@ use crate::entities::{
     AuthData, SynologyResponse, TaskCompleted, TaskCreated, TaskInfo, TaskOperation, Tasks,
 };
 use anyhow::{Context, Result};
-use log::debug;
+use log::{debug, warn};
 use reqwest::multipart::Part;
 use reqwest::{Client, multipart};
 use std::env;
@@ -14,7 +14,9 @@ use tokio::sync::RwLock;
 
 const API_PATH: &str = "/webapi/entry.cgi";
 
-const SESSION_EXPIRED_CODE: i32 = 119;
+/// Error codes that a new login resolves: session timeout (106), session interrupted
+/// by a duplicate login (107) and session ID not found (119)
+const SESSION_ERROR_CODES: [i32; 3] = [106, 107, 119];
 
 /// Custom error types for the [`SynoDS`] client
 #[non_exhaustive]
@@ -182,6 +184,24 @@ impl SynoDS {
 
     pub async fn is_authorized(&self) -> bool {
         !self.sid.read().await.is_empty()
+    }
+
+    /// Returns the error code if the response reports an invalid session
+    fn session_error_code<D>(response: &SynologyResponse<D>) -> Option<i32> {
+        response
+            .error
+            .as_ref()
+            .filter(|_| !response.success)
+            .map(|e| e.code)
+            .filter(|code| SESSION_ERROR_CODES.contains(code))
+    }
+
+    /// Logs in again after the API rejected the current session
+    async fn reauthorize(&self, code: i32) -> Result<()> {
+        warn!("Session rejected (error code {code}), logging in again and retrying");
+        self.authorize()
+            .await
+            .with_context(|| format!("Session rejected (error code {code}), re-login failed"))
     }
 
     /// Gets all Download Station tasks
@@ -401,15 +421,20 @@ impl SynoDS {
         };
 
         let send_multipart = |url: String, form: multipart::Form| async move {
-            self.client
+            let response = self
+                .client
                 .post(&url)
                 .multipart(form)
                 .send()
                 .await
-                .context("Failed to send file upload request")?
+                .map_err(reqwest::Error::without_url)
+                .context("Failed to send file upload request")?;
+            let status = response.status();
+            response
                 .json::<SynologyResponse<TaskCreated>>()
                 .await
-                .context("Failed to parse file upload response")
+                .map_err(reqwest::Error::without_url)
+                .with_context(|| format!("Failed to parse file upload response (HTTP {status})"))
         };
 
         // First attempt
@@ -417,15 +442,9 @@ impl SynoDS {
         let (url, form) = build_form(&sid)?;
         let response = send_multipart(url, form).await?;
 
-        // Check for session expired
-        let response = if !response.success
-            && response
-                .error
-                .as_ref()
-                .is_some_and(|e| e.code == SESSION_EXPIRED_CODE)
-        {
-            debug!("Session expired during file upload, re-authorizing and retrying");
-            self.authorize().await?;
+        // Retry once if the session was rejected
+        let response = if let Some(code) = Self::session_error_code(&response) {
+            self.reauthorize(code).await?;
             let sid = self.sid.read().await.clone();
             let (url, form) = build_form(&sid)?;
             send_multipart(url, form).await?
@@ -516,13 +535,12 @@ impl SynoDS {
         } else if let Some(error) = response.error {
             Err(Api {
                 code: error.code,
-                message: format!("Failed to resume download task id: {}", &id),
+                message: format!("Failed to resume download task id: {id}"),
             }
             .into())
         } else {
             Err(InvalidResponse(format!(
-                "Failed to resume download task id: {}, unknown error",
-                &id
+                "Failed to resume download task id: {id}, unknown error"
             ))
             .into())
         }
@@ -560,13 +578,12 @@ impl SynoDS {
         } else if let Some(error) = response.error {
             Err(Api {
                 code: error.code,
-                message: format!("Failed to complete download task id: {}", &id),
+                message: format!("Failed to complete download task id: {id}"),
             }
             .into())
         } else {
             Err(InvalidResponse(format!(
-                "Failed to complete download task id: {}, unknown error",
-                &id
+                "Failed to complete download task id: {id}, unknown error"
             ))
             .into())
         }
@@ -607,13 +624,12 @@ impl SynoDS {
         } else if let Some(error) = response.error {
             Err(Api {
                 code: error.code,
-                message: format!("Failed to delete download task id: {}", &id),
+                message: format!("Failed to delete download task id: {id}"),
             }
             .into())
         } else {
             Err(InvalidResponse(format!(
-                "Failed to delete download task id: {}, unknown error",
-                &id
+                "Failed to delete download task id: {id}, unknown error"
             ))
             .into())
         }
@@ -694,7 +710,7 @@ impl SynoDS {
         response
             .json::<R>()
             .await
-            .context("Failed to parse API response".to_string())
+            .with_context(|| format!("Failed to parse API response (HTTP {status})"))
     }
 
     /// Clones the sid from the `RwLock`, appends `_sid`, and calls `make_raw_request`.
@@ -711,24 +727,16 @@ impl SynoDS {
             .await
     }
 
-    /// Sends an API request with the session ID. On error code 119 (session expired),
-    /// transparently re-authorizes and retries once.
+    /// Sends an API request with the session ID. If the session is rejected
+    /// (see `SESSION_ERROR_CODES`), logs in again and retries once.
     async fn make_api_request<D>(&self, params: &[(&str, &str)]) -> Result<SynologyResponse<D>>
     where
         D: for<'de> serde::Deserialize<'de>,
     {
         let response = self.send_with_sid::<D>(params).await?;
 
-        if !response.success
-            && response
-                .error
-                .as_ref()
-                .is_some_and(|e| e.code == SESSION_EXPIRED_CODE)
-        {
-            debug!(
-                "Session expired (error code {SESSION_EXPIRED_CODE}), re-authorizing and retrying"
-            );
-            self.authorize().await?;
+        if let Some(code) = Self::session_error_code(&response) {
+            self.reauthorize(code).await?;
             return self.send_with_sid::<D>(params).await;
         }
 
